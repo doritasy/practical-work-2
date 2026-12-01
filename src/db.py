@@ -1,4 +1,4 @@
-"""SQLite storage for sessions, instructions and responses."""
+"""SQLite storage for individuals, messages and replies."""
 
 import os
 import time
@@ -7,36 +7,35 @@ from typing import Any
 from pony.orm import Database, PrimaryKey, Required, Optional, db_session
 
 db = Database()
-REPORT_WINDOW_MINUTES = 6
+REPORT_WINDOW_MINUTES = 9
 
 
-class Session(db.Entity):
-    """Session entity."""
-
-    uid = PrimaryKey(int)
-    created = Required(int)
-
-
-class Instruction(db.Entity):
-    """Instruction entity."""
+class Individual(db.Entity):
+    """Individual entity."""
 
     uid = PrimaryKey(int)
-    created = Required(int)
-    payload = Optional(str)
+    datetime = Required(int)
+    locale = Optional(str)
+
+
+class Message(db.Entity):
+    """Message entity."""
+
+    uid = PrimaryKey(int)
+    datetime = Required(int)
+    parameter = Optional(str)
     session = Required(int)
-    description = Optional(str)
-    tags = Optional(str)
 
 
-class Response(db.Entity):
-    """Response entity."""
+class Reply(db.Entity):
+    """Reply entity."""
 
     uid = PrimaryKey(int)
-    created = Required(int)
-    output = Optional(str)
-    stage = Optional(str)
+    datetime = Required(int)
+    response = Optional(str)
+    status = Optional(str)
     error = Optional(str)
-    instruction = Required(int)
+    prompt = Required(int)
     cache_hit = Required(int)
     duration = Required(int)
 
@@ -51,77 +50,23 @@ def init_db() -> None:
 
 
 @db_session
-def add_session(uid: int, data: dict[str, Any]) -> dict[str, Any]:
-    """Add a session record."""
-    existing = Session.get(uid=uid)
+def add_individual(uid: int, data: dict[str, Any]) -> dict[str, Any]:
+    """Add an individual record."""
+    existing = Individual.get(uid=uid)
     if existing:
-        return {"uid": existing.uid, "created": existing.created}
-    obj = Session(uid=uid, created=data.get("created", int(time.time())))
-    return {"uid": obj.uid, "created": obj.created}
-
-
-@db_session
-def pop_session(uid: int) -> bool:
-    """Remove a session by uid."""
-    obj = Session.get(uid=uid)
-    if obj:
-        obj.delete()
-        return True
-    return False
-
-
-@db_session
-def get_sessions() -> list[dict[str, Any]]:
-    """Return all sessions."""
-    return [{"uid": s.uid, "created": s.created} for s in Session.select()]
-
-
-@db_session
-def update_session(uid: int, data: dict[str, Any]) -> dict[str, Any] | None:
-    """Update session data."""
-    obj = Session.get(uid=uid)
-    if obj:
-        if "created" in data:
-            obj.created = data["created"]
-        return {"uid": obj.uid, "created": obj.created}
-    return None
-
-
-@db_session
-def add_instruction(uid: int, data: dict[str, Any]) -> dict[str, Any]:
-    """Add an instruction record."""
-    existing = Instruction.get(uid=uid)
-    if existing:
-        return {
-            "uid": existing.uid,
-            "created": existing.created,
-            "payload": existing.payload or "",
-            "session": existing.session,
-            "description": existing.description or "",
-            "tags": existing.tags or "",
-        }
-    obj = Instruction(
+        return {"uid": existing.uid, "datetime": existing.datetime}
+    obj = Individual(
         uid=uid,
-        created=data.get("created", int(time.time())),
-        payload=data.get("payload", ""),
-        session=data.get("session", 0),
-        description=data.get("description", ""),
-        tags=data.get("tags", ""),
+        datetime=data.get("datetime", int(time.time())),
+        locale=data.get("locale", "")
     )
-    return {
-        "uid": obj.uid,
-        "created": obj.created,
-        "payload": obj.payload or "",
-        "session": obj.session,
-        "description": obj.description or "",
-        "tags": obj.tags or "",
-    }
+    return {"uid": obj.uid, "datetime": obj.datetime}
 
 
 @db_session
-def pop_instruction(uid: int) -> bool:
-    """Remove an instruction by uid."""
-    obj = Instruction.get(uid=uid)
+def pop_individual(uid: int) -> bool:
+    """Remove an individual by uid."""
+    obj = Individual.get(uid=uid)
     if obj:
         obj.delete()
         return True
@@ -129,105 +74,102 @@ def pop_instruction(uid: int) -> bool:
 
 
 @db_session
-def get_instructions(session_id: int) -> list[dict[str, Any]]:
-    """Get instructions belonging to a session."""
+def get_individuals() -> list[dict[str, Any]]:
+    """Return all individuals."""
     return [
-        {
-            "uid": i.uid,
-            "created": i.created,
-            "payload": i.payload or "",
-            "session": i.session,
-            "description": i.description or "",
-            "tags": i.tags or "",
-        }
-        for i in Instruction.select(lambda x: x.session == session_id)
+        {"uid": i.uid, "datetime": i.datetime}
+        for i in Individual.select()
     ]
 
 
 @db_session
-def update_instruction(
-    uid: int, data: dict[str, Any]
-) -> dict[str, Any] | None:
-    """Update instruction data."""
-    obj = Instruction.get(uid=uid)
-    if obj:
-        for key, value in data.items():
-            if hasattr(obj, key):
-                setattr(obj, key, value)
-        return {
-            "uid": obj.uid,
-            "created": obj.created,
-            "payload": obj.payload or "",
-            "session": obj.session,
-            "description": obj.description or "",
-            "tags": obj.tags or "",
-        }
-    return None
-
-
-@db_session
-def add_response(uid: int, data: dict[str, Any]) -> dict[str, Any]:
-    """Add a response record."""
-    existing = Response.get(uid=uid)
+def add_message(uid: int, data: dict[str, Any]) -> dict[str, Any]:
+    """Add a message record."""
+    existing = Message.get(uid=uid)
     if existing:
         return {
             "uid": existing.uid,
-            "created": existing.created,
-            "output": existing.output or "",
-            "stage": existing.stage or "",
-            "error": existing.error or "",
-            "instruction": existing.instruction,
-            "cache_hit": existing.cache_hit,
-            "duration": existing.duration,
+            "datetime": existing.datetime,
+            "parameter": existing.parameter,
         }
-    obj = Response(
+    obj = Message(
         uid=uid,
-        created=data.get("created", int(time.time())),
-        output=data.get("output", ""),
-        stage=data.get("stage", ""),
-        error=data.get("error", ""),
-        instruction=data.get("instruction", 0),
-        cache_hit=data.get("cache_hit", 0),
-        duration=data.get("duration", 0),
+        datetime=data.get("datetime", int(time.time())),
+        parameter=data.get("parameter", ""),
+        session=data.get("session", 0),
     )
     return {
         "uid": obj.uid,
-        "created": obj.created,
-        "output": obj.output or "",
-        "stage": obj.stage or "",
-        "error": obj.error or "",
-        "instruction": obj.instruction,
-        "cache_hit": obj.cache_hit,
-        "duration": obj.duration,
+        "datetime": obj.datetime,
+        "parameter": obj.parameter,
     }
 
 
 @db_session
-def get_responses(instruction_id: int) -> list[dict[str, Any]]:
-    """Get responses for an instruction."""
+def pop_message(uid: int) -> bool:
+    """Remove a message by uid."""
+    obj = Message.get(uid=uid)
+    if obj:
+        obj.delete()
+        return True
+    return False
+
+
+@db_session
+def get_messages(individual_id: int) -> list[dict[str, Any]]:
+    """Get messages belonging to an individual."""
+    return [
+        {
+            "uid": i.uid,
+            "datetime": i.datetime,
+            "parameter": i.parameter,
+            "session": i.session,
+        }
+        for i in Message.select(lambda x: x.session == individual_id)
+    ]
+
+
+@db_session
+def add_reply(uid: int, data: dict[str, Any]) -> dict[str, Any]:
+    """Add a reply record."""
+    existing = Reply.get(uid=uid)
+    if existing:
+        return {"uid": existing.uid, "status": existing.status}
+    obj = Reply(
+        uid=uid,
+        datetime=data.get("datetime", int(time.time())),
+        response=data.get("response", ""),
+        status=data.get("status", ""),
+        error=data.get("error", ""),
+        prompt=data.get("prompt", 0),
+        cache_hit=data.get("cache_hit", 0),
+        duration=data.get("duration", 0),
+    )
+    return {"uid": obj.uid, "status": obj.status}
+
+
+@db_session
+def get_replies(message_id: int) -> list[dict[str, Any]]:
+    """Get replies for a message."""
     return [
         {
             "uid": r.uid,
-            "created": r.created,
-            "output": r.output or "",
-            "stage": r.stage or "",
-            "error": r.error or "",
-            "instruction": r.instruction,
-            "cache_hit": r.cache_hit,
-            "duration": r.duration,
+            "datetime": r.datetime,
+            "response": r.response,
+            "status": r.status,
+            "error": r.error,
+            "prompt": r.prompt,
         }
-        for r in Response.select(lambda x: x.instruction == instruction_id)
+        for r in Reply.select(lambda x: x.prompt == message_id)
     ]
 
 
 @db_session
 def get_report() -> list[dict[str, Any]]:
-    """Get report of recent responses."""
+    """Get report of recent individuals (Formula 14)."""
     now = int(time.time())
     threshold = now - REPORT_WINDOW_MINUTES * 60
     result = []
-    for resp in Response.select(lambda r: r.created > threshold):
-        instr = Instruction.get(uid=resp.instruction)
-        if instr:
-            result.append({"description": instr.description or ""})
+    for indiv in Individual.select(lambda i: i.datetime >= threshold):
+        result.append({"payload": indiv.locale or ""})
     return result
