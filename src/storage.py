@@ -1,4 +1,4 @@
-"""Storage layer backed by SQLite via ponyORM."""
+"""Storage layer backed by SQLite via SQLAlchemy."""
 
 from src.db import (
     add_individual,

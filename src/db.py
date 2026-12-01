@@ -4,172 +4,192 @@ import os
 import time
 from typing import Any
 
-from pony.orm import Database, PrimaryKey, Required, Optional, db_session
+from sqlalchemy import Column, Integer, String, create_engine
+from sqlalchemy.orm import declarative_base, sessionmaker
 
-db = Database()
+Base = declarative_base()
+
 REPORT_WINDOW_MINUTES = 9
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DB_PATH = os.path.join(BASE_DIR, "database.sqlite")
+
+engine = create_engine(f"sqlite:///{DB_PATH}", echo=False)
+SessionLocal = sessionmaker(bind=engine)
 
 
-class Individual(db.Entity):
+class Individual(Base):
     """Individual entity."""
 
-    uid = PrimaryKey(int)
-    datetime = Required(int)
-    locale = Optional(str)
+    __tablename__ = "individuals"
+    uid = Column(Integer, primary_key=True, index=True)
+    datetime = Column(Integer, nullable=False)
+    locale = Column(String, nullable=True)
 
 
-class Message(db.Entity):
+class Message(Base):
     """Message entity."""
 
-    uid = PrimaryKey(int)
-    datetime = Required(int)
-    parameter = Optional(str)
-    session = Required(int)
+    __tablename__ = "messages"
+    uid = Column(Integer, primary_key=True, index=True)
+    datetime = Column(Integer, nullable=False)
+    parameter = Column(String, nullable=True)
+    session = Column(Integer, nullable=False)
 
 
-class Reply(db.Entity):
+class Reply(Base):
     """Reply entity."""
 
-    uid = PrimaryKey(int)
-    datetime = Required(int)
-    response = Optional(str)
-    status = Optional(str)
-    error = Optional(str)
-    prompt = Required(int)
-    cache_hit = Required(int)
-    duration = Required(int)
+    __tablename__ = "replies"
+    uid = Column(Integer, primary_key=True, index=True)
+    datetime = Column(Integer, nullable=False)
+    response = Column(String, nullable=True)
+    status = Column(String, nullable=True)
+    error = Column(String, nullable=True)
+    prompt = Column(Integer, nullable=False)
+    cache_hit = Column(Integer, nullable=False)
+    duration = Column(Integer, nullable=False)
 
 
 def init_db() -> None:
     """Initialize the database."""
-    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    db_path = os.path.join(base_dir, "database.sqlite")
-    print(f"Creating database at: {db_path}")
-    db.bind(provider="sqlite", filename=db_path, create_db=True)
-    db.generate_mapping(create_tables=True)
+    print(f"Creating database at: {DB_PATH}")
+    Base.metadata.create_all(engine)
 
 
-@db_session
 def add_individual(uid: int, data: dict[str, Any]) -> dict[str, Any]:
     """Add an individual record."""
-    existing = Individual.get(uid=uid)
-    if existing:
-        return {"uid": existing.uid, "datetime": existing.datetime}
-    obj = Individual(
-        uid=uid,
-        datetime=data.get("datetime", int(time.time())),
-        locale=data.get("locale", "")
-    )
-    return {"uid": obj.uid, "datetime": obj.datetime}
+    with SessionLocal() as db:
+        existing = db.query(Individual).filter(Individual.uid == uid).first()
+        if existing:
+            return {"uid": existing.uid, "datetime": existing.datetime}
+        obj = Individual(
+            uid=uid,
+            datetime=data.get("datetime", int(time.time())),
+            locale=data.get("locale", "")
+        )
+        db.add(obj)
+        db.commit()
+        return {"uid": obj.uid, "datetime": obj.datetime}
 
 
-@db_session
 def pop_individual(uid: int) -> bool:
     """Remove an individual by uid."""
-    obj = Individual.get(uid=uid)
-    if obj:
-        obj.delete()
-        return True
-    return False
+    with SessionLocal() as db:
+        obj = db.query(Individual).filter(Individual.uid == uid).first()
+        if obj:
+            db.delete(obj)
+            db.commit()
+            return True
+        return False
 
 
-@db_session
 def get_individuals() -> list[dict[str, Any]]:
     """Return all individuals."""
-    return [
-        {"uid": i.uid, "datetime": i.datetime}
-        for i in Individual.select()
-    ]
+    with SessionLocal() as db:
+        items = db.query(Individual).all()
+        return [
+            {"uid": i.uid, "datetime": i.datetime}
+            for i in items
+        ]
 
 
-@db_session
 def add_message(uid: int, data: dict[str, Any]) -> dict[str, Any]:
     """Add a message record."""
-    existing = Message.get(uid=uid)
-    if existing:
+    with SessionLocal() as db:
+        existing = db.query(Message).filter(Message.uid == uid).first()
+        if existing:
+            return {
+                "uid": existing.uid,
+                "datetime": existing.datetime,
+                "parameter": existing.parameter,
+            }
+        obj = Message(
+            uid=uid,
+            datetime=data.get("datetime", int(time.time())),
+            parameter=data.get("parameter", ""),
+            session=data.get("session", 0),
+        )
+        db.add(obj)
+        db.commit()
         return {
-            "uid": existing.uid,
-            "datetime": existing.datetime,
-            "parameter": existing.parameter,
+            "uid": obj.uid,
+            "datetime": obj.datetime,
+            "parameter": obj.parameter,
         }
-    obj = Message(
-        uid=uid,
-        datetime=data.get("datetime", int(time.time())),
-        parameter=data.get("parameter", ""),
-        session=data.get("session", 0),
-    )
-    return {
-        "uid": obj.uid,
-        "datetime": obj.datetime,
-        "parameter": obj.parameter,
-    }
 
 
-@db_session
 def pop_message(uid: int) -> bool:
     """Remove a message by uid."""
-    obj = Message.get(uid=uid)
-    if obj:
-        obj.delete()
-        return True
-    return False
+    with SessionLocal() as db:
+        obj = db.query(Message).filter(Message.uid == uid).first()
+        if obj:
+            db.delete(obj)
+            db.commit()
+            return True
+        return False
 
 
-@db_session
 def get_messages(individual_id: int) -> list[dict[str, Any]]:
     """Get messages belonging to an individual."""
-    return [
-        {
-            "uid": i.uid,
-            "datetime": i.datetime,
-            "parameter": i.parameter,
-            "session": i.session,
-        }
-        for i in Message.select(lambda x: x.session == individual_id)
-    ]
+    with SessionLocal() as db:
+        items = db.query(Message).filter(
+            Message.session == individual_id
+        ).all()
+        return [
+            {
+                "uid": i.uid,
+                "datetime": i.datetime,
+                "parameter": i.parameter,
+                "session": i.session,
+            }
+            for i in items
+        ]
 
 
-@db_session
 def add_reply(uid: int, data: dict[str, Any]) -> dict[str, Any]:
     """Add a reply record."""
-    existing = Reply.get(uid=uid)
-    if existing:
-        return {"uid": existing.uid, "status": existing.status}
-    obj = Reply(
-        uid=uid,
-        datetime=data.get("datetime", int(time.time())),
-        response=data.get("response", ""),
-        status=data.get("status", ""),
-        error=data.get("error", ""),
-        prompt=data.get("prompt", 0),
-        cache_hit=data.get("cache_hit", 0),
-        duration=data.get("duration", 0),
-    )
-    return {"uid": obj.uid, "status": obj.status}
+    with SessionLocal() as db:
+        existing = db.query(Reply).filter(Reply.uid == uid).first()
+        if existing:
+            return {"uid": existing.uid, "status": existing.status}
+        obj = Reply(
+            uid=uid,
+            datetime=data.get("datetime", int(time.time())),
+            response=data.get("response", ""),
+            status=data.get("status", ""),
+            error=data.get("error", ""),
+            prompt=data.get("prompt", 0),
+            cache_hit=data.get("cache_hit", 0),
+            duration=data.get("duration", 0),
+        )
+        db.add(obj)
+        db.commit()
+        return {"uid": obj.uid, "status": obj.status}
 
 
-@db_session
 def get_replies(message_id: int) -> list[dict[str, Any]]:
     """Get replies for a message."""
-    return [
-        {
-            "uid": r.uid,
-            "datetime": r.datetime,
-            "response": r.response,
-            "status": r.status,
-            "error": r.error,
-            "prompt": r.prompt,
-        }
-        for r in Reply.select(lambda x: x.prompt == message_id)
-    ]
+    with SessionLocal() as db:
+        items = db.query(Reply).filter(Reply.prompt == message_id).all()
+        return [
+            {
+                "uid": r.uid,
+                "datetime": r.datetime,
+                "response": r.response,
+                "status": r.status,
+                "error": r.error,
+                "prompt": r.prompt,
+            }
+            for r in items
+        ]
 
 
-@db_session
 def get_report() -> list[dict[str, Any]]:
     """Get report of recent individuals (Formula 14)."""
     now = int(time.time())
     threshold = now - REPORT_WINDOW_MINUTES * 60
-    result = []
-    for indiv in Individual.select(lambda i: i.datetime >= threshold):
-        result.append({"payload": indiv.locale or ""})
-    return result
+    with SessionLocal() as db:
+        items = db.query(Individual).filter(
+            Individual.datetime >= threshold
+        ).all()
+        return [{"payload": i.locale or ""} for i in items]
