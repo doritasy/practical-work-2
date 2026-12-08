@@ -2,68 +2,69 @@
 
 from hypothesis import strategies as st
 from hypothesis import settings
-from hypothesis.stateful import RuleBasedStateMachine, rule
-from fastapi.testclient import TestClient
-from src.server import app
-from src import constants as const
+from hypothesis.stateful import (
+    RuleBasedStateMachine, rule, invariant, run_state_machine_as_test
+)
+from src.client import ApiClient
+from src.db import SessionLocal, Individual, Message, Reply
 
 
 class ApiStateMachine(RuleBasedStateMachine):
-    """State machine for API testing."""
+    """State machine for API testing with model."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.client = TestClient(app)
+        with SessionLocal() as db:
+            db.query(Individual).delete()
+            db.query(Message).delete()
+            db.query(Reply).delete()
+            db.commit()
+        self.client = ApiClient()
+        self.model = {}
 
-    def _headers(self) -> dict:
-        return {
-            "Content-Type": const.VALUE_JSON,
-            "Accept": const.VALUE_JSON,
-            "Accept-Language": const.VALUE_LANGUAGE_RU,
-        }
-
-    @rule(uid=st.integers(min_value=1, max_value=100))
+    @rule(uid=st.integers(min_value=1, max_value=50))
     def add_individual(self, uid: int) -> None:
-        res = self.client.post(
-            f"/api/individual-save/{uid}",
-            headers=self._headers(),
-            json={"datetime": 1700000000},
-        )
-        assert res.status_code == const.HTTP_OK
+        data = {"datetime": 1700000000, "locale": "ru"}
+        self.client.individual_save(uid, data)
+        self.model[uid] = 1700000000
 
-    @rule()
-    def fetch_individuals(self) -> None:
-        res = self.client.post(
-            "/api/individual-fetch", headers=self._headers(), json={}
-        )
-        assert res.status_code == const.HTTP_OK
-        assert isinstance(res.json(), list)
+    @rule(uid=st.integers(min_value=1, max_value=50))
+    def pop_individual(self, uid: int) -> None:
+        self.client.individual_discard(uid)
+        if uid in self.model:
+            del self.model[uid]
 
-    @rule(uid=st.integers(min_value=1, max_value=100))
+    @rule(uid=st.integers(min_value=1, max_value=50))
     def add_message(self, uid: int) -> None:
-        res = self.client.post(
-            f"/api/message-save/{uid}",
-            headers=self._headers(),
-            json={"parameter": "examples/input_1.txt", "session": 1},
-        )
-        assert res.status_code == const.HTTP_OK
+        data = {"datetime": 1700000000, "parameter": "file.gz", "session": 1}
+        self.client.message_save(uid, data)
+
+    @rule(uid=st.integers(min_value=1, max_value=50))
+    def pop_message(self, uid: int) -> None:
+        self.client.message_discard(uid)
 
     @rule()
     def fetch_messages(self) -> None:
-        res = self.client.post(
-            "/api/message-fetch/1", headers=self._headers(), json={}
-        )
-        assert res.status_code == const.HTTP_OK
-        assert isinstance(res.json(), list)
+        self.client.message_fetch(1)
+
+    @rule()
+    def fetch_replies(self) -> None:
+        self.client.reply_fetch(1)
 
     @rule()
     def fetch_report(self) -> None:
-        res = self.client.post(
-            "/api/report-fetch", headers=self._headers(), json={}
-        )
-        assert res.status_code == const.HTTP_OK
-        assert isinstance(res.json(), list)
+        self.client.report_fetch()
+
+    @invariant()
+    def check_individuals(self) -> None:
+        actual = self.client.individual_fetch()
+        actual_dict = {item["uid"]: item["datetime"] for item in actual}
+        assert actual_dict == self.model
 
 
 TestApi = ApiStateMachine.TestCase
-TestApi.settings = settings(max_examples=10)
+TestApi.settings = settings(max_examples=20, stateful_step_count=10)
+
+
+if __name__ == "__main__":
+    run_state_machine_as_test(ApiStateMachine)

@@ -1,77 +1,85 @@
 """Client for interacting with the HTTP API."""
 
-import json
-import urllib.error
-import urllib.request
+from fastapi.testclient import TestClient
 
-BASE_URL = "http://127.0.0.1:8080/rest/api/v1.0"
-TIMEOUT_SECONDS = 2
-
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+from src.server import app
+from src import constants as const
 
 
 class ApiClient:
     """API client for compression tasks."""
 
-    def __init__(self, base_url: str = BASE_URL) -> None:
-        """Initialize client with base URL."""
-        self.base_url = base_url
+    def __init__(self) -> None:
+        """Initialize client with TestClient."""
+        self.client = TestClient(app)
 
-    def _request(
-        self, method: str, endpoint: str, data: dict | None = None
-    ) -> tuple[int, dict | list]:
-        url = f"{self.base_url}/{endpoint}"
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Accept-Language": "en",
+    def _headers(self) -> dict:
+        return {
+            "Content-Type": const.VALUE_JSON,
+            "Accept": const.VALUE_JSON,
+            "Accept-Language": const.VALUE_LANGUAGE_RU,
         }
-        payload = json.dumps(data).encode("utf-8") if data else None
-        req = urllib.request.Request(
-            url, data=payload, headers=headers, method=method
+
+    def individual_save(self, uid: int, data: dict) -> dict:
+        """Save individual."""
+        res = self.client.post(
+            f"/api/individual-save/{uid}",
+            headers=self._headers(),
+            json=data,
         )
-        try:
-            with _OPENER.open(req, timeout=TIMEOUT_SECONDS) as response:
-                return response.status, json.loads(response.read())
-        except urllib.error.HTTPError as e:
-            return e.code, {}
+        return res.json()
 
-    def session_submit(self, uid: int, data: dict) -> tuple[int, dict]:
-        """Submit a session."""
-        return self._request("PUT", f"session/submit/{uid}", data)
+    def individual_fetch(self) -> list:
+        """Fetch individuals."""
+        res = self.client.post(
+            "/api/individual-fetch", headers=self._headers(), json={}
+        )
+        return res.json()
 
-    def session_pop(self, uid: int) -> tuple[int, dict]:
-        """Pop a session."""
-        return self._request("DELETE", f"session/pop/{uid}")
+    def individual_discard(self, uid: int) -> dict:
+        """Discard individual."""
+        res = self.client.delete(
+            f"/api/individual-discard/{uid}", headers=self._headers()
+        )
+        return res.json()
 
-    def session_search(self) -> tuple[int, list]:
-        """Search sessions."""
-        return self._request("GET", "session/search")
+    def message_save(self, uid: int, data: dict) -> dict:
+        """Save message."""
+        res = self.client.post(
+            f"/api/message-save/{uid}",
+            headers=self._headers(),
+            json=data,
+        )
+        return res.json()
 
-    def session_adjust(self, data: dict) -> tuple[int, dict]:
-        """Adjust session."""
-        return self._request("POST", "session/adjust", data)
+    def message_discard(self, uid: int) -> dict:
+        """Discard message."""
+        res = self.client.delete(
+            f"/api/message-discard/{uid}", headers=self._headers()
+        )
+        return res.json()
 
-    def instruction_submit(self, uid: int, data: dict) -> tuple[int, dict]:
-        """Submit an instruction."""
-        return self._request("PUT", f"instruction/submit/{uid}", data)
+    def message_fetch(self, individual_id: int) -> list:
+        """Fetch messages."""
+        res = self.client.post(
+            f"/api/message-fetch/{individual_id}",
+            headers=self._headers(),
+            json={},
+        )
+        return res.json()
 
-    def instruction_pop(self, uid: int) -> tuple[int, dict]:
-        """Pop an instruction."""
-        return self._request("DELETE", f"instruction/pop/{uid}")
+    def reply_fetch(self, message_id: int) -> list:
+        """Fetch replies."""
+        res = self.client.post(
+            f"/api/reply-fetch/{message_id}",
+            headers=self._headers(),
+            json={},
+        )
+        return res.json()
 
-    def instruction_search(self, session_id: int) -> tuple[int, list]:
-        """Search instructions by session."""
-        return self._request("GET", f"instruction/search/{session_id}")
-
-    def instruction_adjust(self, data: dict) -> tuple[int, dict]:
-        """Adjust an instruction."""
-        return self._request("POST", "instruction/adjust", data)
-
-    def response_search(self, instruction_id: int) -> tuple[int, list]:
-        """Search responses by instruction."""
-        return self._request("GET", f"response/search/{instruction_id}")
-
-    def report_search(self) -> tuple[int, list]:
-        """Get report."""
-        return self._request("GET", "report/search")
+    def report_fetch(self) -> list:
+        """Fetch report."""
+        res = self.client.post(
+            "/api/report-fetch", headers=self._headers(), json={}
+        )
+        return res.json()
